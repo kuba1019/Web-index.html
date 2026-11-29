@@ -1,0 +1,67 @@
+// Serwer pośredniczący BRON AI: klucze API żyją tylko tutaj, nigdy w aplikacji.
+import express from "express";
+import path from "node:path";
+const { ANTHROPIC_API_KEY, APP_TOKEN, ELEVENLABS_API_KEY, ELEVENLABS_VOICE_ID,
+  MODEL = "claude-sonnet-5-5", PORT = 3000 } = process.env;
+if (!ANTHROPIC_API_KEY) { console.error("Brak ANTHROPIC_API_KEY w .env"); process.exit(1); }
+
+const SYS = "Jesteś BRON AI – osobistym asystentem w języku polskim. Rozmawiasz naturalnie, rzeczowo i z klasą. Odpowiadaj po polsku, zwięźle (na telefonie). Pamiętasz kontekst rozmowy. Gdy używasz wyszukiwania w internecie, podawaj krótko źródła.";
+const app = express();
+app.use(express.json({ limit: "1mb" }));
+app.use(express.static("web"));
+// Jeśli index.html leży obok server.js (prostsze wgrywanie z telefonu), też zadziała:
+app.get("/", (req, res) => res.sendFile(path.resolve("index.html")));
+
+// prosta ochrona: token aplikacji + limit zapytań na minutę
+const hits = new Map();
+app.use("/api", (req, res, next) => {
+  if (APP_TOKEN && req.get("x-app-token") !== APP_TOKEN) return res.status(401).json({ error: "unauthorized" });
+  const k = req.ip, now = Date.now(), h = (hits.get(k) || []).filter(t => now - t < 60000);
+  if (h.length >= 20) return res.status(429).json({ error: "rate_limited" });
+  h.push(now); hits.set(k, h); next();
+});
+
+app.post("/api/chat", async (req, res) => {
+  let msgs = (Array.isArray(req.body.messages) ? req.body.messages : []).slice(-24)
+    .filter(m => (m.role === "user" || m.role === "assistant") && typeof m.content === "string" && m.content.trim());
+  while (msgs.length && msgs[0].role !== "user") msgs.shift();
+  if (!msgs.length) return res.status(400).json({ error: "bad_request" });
+  const body = { model: MODEL, max_tokens: 1024, system: SYS, messages: msgs, stream: true };
+  if (req.body.search) body.tools = [{ type: "web_search_20250305", name: "web_search", max_uses: 3 }];
+  try {
+    const up = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: { "x-api-key": ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+      body: JSON.stringify(body)
+    });
+    if (!up.ok) { console.error(await up.text()); return res.status(502).json({ error: "upstream" }); }
+    res.set({ "content-type": "text/event-stream", "cache-control": "no-cache" });
+    const dec = new TextDecoder(); let buf = "";
+    for await (const chunk of up.body) {
+      buf += dec.decode(chunk, { stream: true });
+      const parts = buf.split("\n\n"); buf = parts.pop();
+      for (const p of parts) {
+        const line = p.split("\n").find(l => l.startsWith("data: ")); if (!line) continue;
+        try { const j = JSON.parse(line.slice(6));
+          if (j.type === "content_block_delta" && j.delta?.type === "text_delta")
+            res.write(`data: ${JSON.stringify({ t: j.delta.text })}\n\n`);
+        } catch {}
+      }
+    }
+    res.write("data: [DONE]\n\n"); res.end();
+  } catch (e) { console.error(e); if (!res.headersSent) res.status(500).json({ error: "server" }); else res.end(); }
+});
+
+// Opcjonalny męski głos z ElevenLabs
+app.post("/api/tts", async (req, res) => {
+  if (!ELEVENLABS_API_KEY || !ELEVENLABS_VOICE_ID) return res.status(501).json({ error: "tts_off" });
+  const text = String(req.body.text || "").slice(0, 1500);
+  const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${ELEVENLABS_VOICE_ID}`, {
+    method: "POST", headers: { "xi-api-key": ELEVENLABS_API_KEY, "content-type": "application/json" },
+    body: JSON.stringify({ text, model_id: "eleven_multilingual_v2" })
+  });
+  if (!r.ok) return res.status(502).json({ error: "tts_upstream" });
+  res.set("content-type", "audio/mpeg"); res.send(Buffer.from(await r.arrayBuffer()));
+});
+
+app.listen(PORT, () => console.log("BRON AI działa na porcie " + PORT));

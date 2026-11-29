@@ -1,0 +1,13 @@
+{
+  "name": "bron-ai",
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": { "start": "node server.js", "sync": "npx cap sync android", "open": "npx cap open android" },
+  "dependencies": {
+    "express": "^4.19.2",
+    "@capacitor/core": "^6.1.0",
+    "@capacitor/android": "^6.1.0",
+    "@capacitor-community/speech-recognition": "^6.0.0"
+  },
+  "devDependencies": { "@capacitor/cli": "^6.1.0" }
+}
