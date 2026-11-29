@@ -38,4 +38,5 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function fetchGeminiWithFallback(action, body) {
   const models = [...new Set([GEMINI_MODEL, GEMINI_FALLBACK_MODEL].filter(Boolean))];
-  const headers = { "x-goog-api-key": GEMINI_API_KEY, "content-type": "application/
+  const headers = { "x-goog-api-key": GEMINI_API_KEY, "content-type": "application/json" };
+
