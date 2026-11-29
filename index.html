@@ -1,3 +1,405 @@
+
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#05070D">
+  <title>BRON AI</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #05070D;
+      --navy: #0A1128;
+      --navy2: #101B3D;
+      --blue: #2F7BFF;
+      --cyan: #4BE3FF;
+      --txt: #F4F7FF;
+      --mute: #94A3B8;
+      --line: rgba(255, 255, 255, 0.1);
+    }
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+    html, body {
+      height: 100%;
+      margin: 0;
+      font-family: "Sora", system-ui, -apple-system, sans-serif;
+      color: var(--txt);
+      background: var(--bg);
+    }
+    html {
+      scroll-padding-top: env(safe-area-inset-top, 0px);
+    }
+    body {
+      display: flex;
+      flex-direction: column;
+      background: radial-gradient(circle at top, #0E1B3A 0%, var(--bg) 62%);
+      overflow: hidden;
+    }
+    button, textarea {
+      font: inherit;
+      color: inherit;
+      border: 0;
+      background: none;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: calc(10px + env(safe-area-inset-top, 0px)) 12px 10px;
+      border-bottom: 1px solid var(--line);
+      background: rgba(5, 7, 13, 0.85);
+      backdrop-filter: blur(10px);
+    }
+    .hdr-left, .hdr-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex: 1;
+      font-weight: 600;
+    }
+    .brand small {
+      display: block;
+      font-weight: 400;
+      letter-spacing: 0;
+      font-size: 11px;
+      color: var(--mute);
+    }
+    .ib {
+      width: 44px;
+      height: 44px;
+      border-radius: 14px;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      border: 1px solid var(--line);
+      background: rgba(10, 17, 40, 0.75);
+    }
+    .ib:active {
+      background: var(--navy2);
+    }
+    .ib svg {
+      width: 22px;
+      height: 22px;
+      stroke: var(--cyan);
+      fill: none;
+      stroke-width: 2;
+    }
+    .ib.on {
+      border-color: var(--blue);
+      box-shadow: 0 0 14px #2F7BFF66;
+    }
+    #msgs {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .m {
+      max-width: 86%;
+      padding: 11px 14px;
+      border-radius: 18px;
+      white-space: normal;
+      word-break: break-word;
+      line-height: 1.45;
+      font-size: 15px;
+    }
+    .u {
+      align-self: flex-end;
+      background: linear-gradient(135deg, #2F7BFF, #1D5BD6);
+      color: #fff;
+    }
+    .a {
+      align-self: flex-start;
+      background: var(--navy);
+      border: 1px solid var(--line);
+    }
+    .a code {
+      background: #000;
+      padding: 1px 6px;
+      border-radius: 6px;
+      color: var(--cyan);
+    }
+    .a.err {
+      border-color: #7a2a3a;
+      color: #ffb4c0;
+    }
+    .hero {
+      margin: auto;
+      text-align: center;
+      padding: 0 24px;
+    }
+    .hero svg {
+      width: 92px;
+      height: 92px;
+      stroke: var(--cyan);
+      filter: drop-shadow(0 0 22px #2F7BFF99);
+    }
+    .hero h1 {
+      margin: 14px 0 4px;
+      font-size: 24px;
+      letter-spacing: 0.06em;
+    }
+    .hero p {
+      margin: 0 0 18px;
+      color: var(--mute);
+      font-size: 14px;
+    }
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      justify-content: center;
+    }
+    .chip {
+      padding: 10px 14px;
+      border-radius: 999px;
+      background: var(--navy);
+      border: 1px solid var(--line);
+      cursor: pointer;
+      font-size: 13px;
+    }
+    .chip:active, .chip.active {
+      border-color: var(--blue);
+    }
+    .dots {
+      display: inline-flex;
+      gap: 4px;
+      align-items: center;
+    }
+    .dots i {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--cyan);
+      display: block;
+      animation: b 1.2s infinite;
+    }
+    .dots i:nth-child(2) { animation-delay: 0.2s; }
+    .dots i:nth-child(3) { animation-delay: 0.4s; }
+    @keyframes b {
+      0%, 60%, 100% { opacity: 0.25; }
+      30% { opacity: 1; }
+    }
+    form {
+      display: flex;
+      align-items: flex-end;
+      gap: 8px;
+      padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+      border-top: 1px solid var(--line);
+      background: rgba(5, 7, 13, 0.9);
+    }
+    textarea {
+      flex: 1;
+      resize: none;
+      max-height: 120px;
+      min-height: 46px;
+      padding: 12px 14px;
+      border-radius: 16px;
+      background: var(--navy);
+      border: 1px solid var(--line);
+      line-height: 1.35;
+      font-size: 15px;
+    }
+    textarea:focus {
+      outline: none;
+      border-color: var(--blue);
+    }
+    .send {
+      width: 46px;
+      height: 46px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #2F7BFF, #4BE3FF);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .send svg {
+      width: 22px;
+      height: 22px;
+      stroke: #04122e;
+      fill: none;
+      stroke-width: 2.2;
+    }
+    .send:disabled {
+      opacity: 0.4;
+    }
+    #drawer {
+      position: fixed;
+      inset: 0;
+      z-index: 20;
+      display: none;
+    }
+    #drawer.open {
+      display: flex;
+    }
+    #drawer .sh {
+      width: 82%;
+      max-width: 340px;
+      background: var(--navy);
+      border-right: 1px solid var(--line);
+      padding: 16px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    #drawer .bd {
+      flex: 1;
+      background: #000a;
+    }
+    .nc {
+      padding: 13px;
+      border-radius: 14px;
+      background: linear-gradient(135deg, #2F7BFF, #1A4FC4);
+      color: #fff;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    #list {
+      flex: 1;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .h {
+      display: flex;
+      align-items: center;
+      border-radius: 12px;
+      border: 1px solid transparent;
+      overflow: hidden;
+    }
+    .h.cur {
+      border-color: var(--blue);
+      background: var(--navy2);
+    }
+    .h button:first-child {
+      flex: 1;
+      text-align: left;
+      padding: 12px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      cursor: pointer;
+    }
+    .h .x {
+      width: 44px;
+      height: 44px;
+      color: var(--mute);
+      cursor: pointer;
+    }
+    .empty {
+      color: var(--mute);
+      font-size: 14px;
+      padding: 8px;
+    }
+    #vo {
+      position: fixed;
+      inset: 0;
+      z-index: 30;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 18px;
+      padding: 24px;
+      background: rgba(5, 7, 13, 0.96);
+      text-align: center;
+    }
+    #vo.open {
+      display: flex;
+    }
+    #orb {
+      width: 170px;
+      height: 170px;
+      border-radius: 50%;
+      background: radial-gradient(circle, #4BE3FF 0%, #2F7BFF 55%, #0A1128 100%);
+      box-shadow: 0 0 40px #2F7BFF88;
+      cursor: pointer;
+    }
+    .vo-actions {
+      display: flex;
+      gap: 12px;
+      margin-top: 8px;
+    }
+    .vo-btn {
+      padding: 11px 18px;
+      border-radius: 999px;
+      background: var(--navy2);
+      border: 1px solid var(--line);
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="hdr-left">
+      <button type="button" id="bMenu" class="ib" aria-label="Menu">
+        <svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18" stroke-linecap="round"/></svg>
+      </button>
+      <button type="button" id="bNew" class="ib" aria-label="Nowa rozmowa">
+        <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+    <div class="brand">
+      <div>
+        BRON AI
+        <small>Asystent</small>
+      </div>
+    </div>
+    <div class="hdr-right">
+      <button type="button" id="bWeb" class="ib" aria-label="Szukanie w sieci">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+      </button>
+      <button type="button" id="bSpk" class="ib" aria-label="Czytanie na głos">
+        <svg viewBox="0 0 24 24"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7" stroke-linecap="round"/></svg>
+      </button>
+      <button type="button" id="bVoice" class="ib" aria-label="Tryb głosowy">
+        <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main id="msgs"></main>
+
+  <form id="f">
+    <textarea id="in" rows="1" placeholder="Napisz wiadomość..."></textarea>
+    <button type="submit" id="go" class="send" aria-label="Wyślij">
+      <svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+  </form>
+
+  <aside id="drawer">
+    <div class="sh">
+      <button type="button" id="bNewDrawer" class="nc" onclick="newChat()">+ Nowa rozmowa</button>
+      <div id="list"></div>
+    </div>
+    <div id="bd" class="bd"></div>
+  </aside>
+
+  <section id="vo" aria-hidden="true">
+    <div id="orb"></div>
+    <div id="vs">Słucham...</div>
+    <div id="vt"></div>
+    <div class="vo-actions">
+      <button type="button" id="vtTalk" class="vo-btn">Mów</button>
+      <button type="button" id="vEnd" class="vo-btn">Zakończ</button>
+    </div>
+  </section>
+
 <script>
 window.BRON_API = "";
 window.BRON_TOKEN = "bron-kot-2917-lampa-wisnia";
@@ -486,3 +888,5 @@ if ($("#in")) {
 loadChats();
 render();
 </script>
+</body>
+</html>
