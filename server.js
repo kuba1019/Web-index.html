@@ -1,18 +1,30 @@
 // Serwer pośredniczący BRON AI: klucze API żyją tylko tutaj, nigdy w aplikacji.
 import express from "express";
 import path from "node:path";
-const { ANTHROPIC_API_KEY, GEMINI_API_KEY, GEMINI_MODEL = "gemini-3.8-flash" , APP_TOKEN, ELEVENLABS_API_KEY, ELEVENLABS_VOICE_ID,
-  MODEL = "claude-sonnet-5-5", PORT = 3000 } = process.env;
-if (!ANTHROPIC_API_KEY && !GEMINI_API_KEY) { console.error("Ustaw GEMINI_API_KEY (darmowy) albo ANTHROPIC_API_KEY"); process.exit(1); }
+
+const {
+  ANTHROPIC_API_KEY,
+  GEMINI_API_KEY,
+  GEMINI_MODEL = "gemini-3.8-flash",
+  GEMINI_FALLBACK_MODEL = "gemini-flash-latest",
+  APP_TOKEN,
+  ELEVENLABS_API_KEY,
+  ELEVENLABS_VOICE_ID,
+  MODEL = "claude-sonnet-5-5",
+  PORT = 3000
+} = process.env;
+
+if (!ANTHROPIC_API_KEY && !GEMINI_API_KEY) {
+  console.error("Ustaw GEMINI_API_KEY (darmowy) albo ANTHROPIC_API_KEY");
+  process.exit(1);
+}
 
 const SYS = "Jesteś BRON AI – osobistym asystentem w języku polskim. Rozmawiasz naturalnie, rzeczowo i z klasą. Odpowiadaj po polsku, zwięźle (na telefonie). Pamiętasz kontekst rozmowy. Gdy używasz wyszukiwania w internecie, podawaj krótko źródła.";
 const app = express();
 app.use(express.json({ limit: "1mb" }));
 app.use(express.static("web"));
-// Jeśli index.html leży obok server.js (prostsze wgrywanie z telefonu), też zadziała:
 app.get("/", (req, res) => res.sendFile(path.resolve("index.html")));
 
-// prosta ochrona: token aplikacji + limit zapytań na minutę
 const hits = new Map();
 app.use("/api", (req, res, next) => {
   if (APP_TOKEN && req.get("x-app-token") !== APP_TOKEN) return res.status(401).json({ error: "unauthorized" });
@@ -21,28 +33,55 @@ app.use("/api", (req, res, next) => {
   h.push(now); hits.set(k, h); next();
 });
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function fetchGeminiWithFallback(action, body) {
+  const models = [...new Set([GEMINI_MODEL, GEMINI_FALLBACK_MODEL].filter(Boolean))];
+  const headers = { "x-goog-api-key": GEMINI_API_KEY, "content-type": "application/json" };
+  let lastRes = null;
+
+  for (const model of models) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:${action}`;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const res = await fetch(url, { method: "POST", headers, body: JSON.stringify(body) });
+      if (res.ok) return { res, model };
+      lastRes = res;
+      if (res.status !== 503 && res.status !== 429) return { res, model };
+      if (attempt === 0) await sleep(1200);
+    }
+  }
+  return { res: lastRes, model: models[models.length - 1] };
+}
+
 app.post("/api/chat", async (req, res) => {
   let msgs = (Array.isArray(req.body.messages) ? req.body.messages : []).slice(-24)
     .filter(m => (m.role === "user" || m.role === "assistant") && typeof m.content === "string" && m.content.trim());
   while (msgs.length && msgs[0].role !== "user") msgs.shift();
   if (!msgs.length) return res.status(400).json({ error: "bad_request" });
+
   const useGemini = !!GEMINI_API_KEY;
-  let url, headers, body;
-  if (useGemini) {
-    url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:streamGenerateContent?alt=sse`;
-    headers = { "x-goog-api-key": GEMINI_API_KEY, "content-type": "application/json" };
-    body = { systemInstruction: { parts: [{ text: SYS }] },
-      contents: msgs.map(m => ({ role: m.role === "user" ? "user" : "model", parts: [{ text: m.content }] })) };
-    if (req.body.search) body.tools = [{ google_search: {} }];
-  } else {
-    url = "https://api.anthropic.com/v1/messages";
-    headers = { "x-api-key": ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" };
-    body = { model: MODEL, max_tokens: 1024, system: SYS, messages: msgs, stream: true };
-    if (req.body.search) body.tools = [{ type: "web_search_20250305", name: "web_search", max_uses: 3 }];
-  }
   try {
-    const up = await fetch(url, { method: "POST", headers, body: JSON.stringify(body) });
-    if (!up.ok) { console.error("Błąd dostawcy AI:", up.status, await up.text()); return res.status(502).json({ error: "upstream" }); }
+    let up;
+    if (useGemini) {
+      const body = {
+        systemInstruction: { parts: [{ text: SYS }] },
+        contents: msgs.map(m => ({ role: m.role === "user" ? "user" : "model", parts: [{ text: m.content }] }))
+      };
+      if (req.body.search) body.tools = [{ google_search: {} }];
+      ({ res: up } = await fetchGeminiWithFallback("streamGenerateContent?alt=sse", body));
+    } else {
+      const url = "https://api.anthropic.com/v1/messages";
+      const headers = { "x-api-key": ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" };
+      const body = { model: MODEL, max_tokens: 1024, system: SYS, messages: msgs, stream: true };
+      if (req.body.search) body.tools = [{ type: "web_search_20250305", name: "web_search", max_uses: 3 }];
+      up = await fetch(url, { method: "POST", headers, body: JSON.stringify(body) });
+    }
+
+    if (!up.ok) {
+      console.error("Błąd dostawcy AI:", up.status, await up.text());
+      return res.status(502).json({ error: "upstream" });
+    }
+
     res.set({ "content-type": "text/event-stream", "cache-control": "no-cache" });
     const dec = new TextDecoder(); let buf = "";
     for await (const chunk of up.body) {
@@ -60,7 +99,10 @@ app.post("/api/chat", async (req, res) => {
       }
     }
     res.write("data: [DONE]\n\n"); res.end();
-  } catch (e) { console.error(e); if (!res.headersSent) res.status(500).json({ error: "server" }); else res.end(); }
+  } catch (e) {
+    console.error(e);
+    if (!res.headersSent) res.status(500).json({ error: "server" }); else res.end();
+  }
 });
 
 // Opcjonalny męski głos z ElevenLabs
@@ -80,14 +122,20 @@ app.get("/diag", async (req, res) => {
   if (APP_TOKEN && req.query.t !== APP_TOKEN) return res.status(401).send("unauthorized");
   const out = { provider: GEMINI_API_KEY ? "gemini" : "anthropic", model: GEMINI_API_KEY ? GEMINI_MODEL : MODEL };
   try {
-    const r = GEMINI_API_KEY
-      ? await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`, {
-          method: "POST", headers: { "x-goog-api-key": GEMINI_API_KEY, "content-type": "application/json" },
-          body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: "Cześć" }] }] }) })
-      : await fetch("https://api.anthropic.com/v1/messages", {
-          method: "POST", headers: { "x-api-key": ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-          body: JSON.stringify({ model: MODEL, max_tokens: 20, messages: [{ role: "user", content: "Cześć" }] }) });
-    out.status = r.status; out.body = (await r.text()).slice(0, 600);
+    if (GEMINI_API_KEY) {
+      const { res: r, model } = await fetchGeminiWithFallback("generateContent", {
+        contents: [{ role: "user", parts: [{ text: "Cześć" }] }]
+      });
+      out.usedModel = model;
+      out.status = r.status;
+      out.body = (await r.text()).slice(0, 600);
+    } else {
+      const r = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST", headers: { "x-api-key": ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+        body: JSON.stringify({ model: MODEL, max_tokens: 20, messages: [{ role: "user", content: "Cześć" }] })
+      });
+      out.status = r.status; out.body = (await r.text()).slice(0, 600);
+    }
   } catch (e) { out.error = String(e); }
   res.json(out);
 });
