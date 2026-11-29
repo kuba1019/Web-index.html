@@ -89,8 +89,11 @@ textarea:focus{border-color:var(--blue)}
 
 <script>
 // === USTAWIENIA: wpisz adres swojego serwera i token z pliku .env ===
-window.BRON_API="bron-kot-2917-lampa-wisnia";   // np. "https://bron-ai.twojadomena.pl" (puste = ten sam serwer)
+ window.BRON_API=""; // puste = ten sam serwer
 window.BRON_TOKEN="bron-kot-2917-lampa-wisnia"; // taki sam jak APP_TOKEN
+const $=s=>document.querySelector(s);
+  // np. "https://bron-ai.twojadomena.pl" (puste = ten sam serwer)
+ // taki sam jak APP_TOKEN
 const $=s=>document.querySelector(s);
 const SYS="Jesteś BRON AI – osobistym asystentem w języku polskim. Rozmawiasz naturalnie, rzeczowo i z klasą, zwracasz się do użytkownika bezpośrednio. Odpowiadaj po polsku, zwięźle (na telefonie), bez zbędnych wstępów. Pamiętasz cały kontekst tej rozmowy. ";
 let chats=[],cur=null,speakOn=false,busy=false,voiceMode=false,rec=null;
