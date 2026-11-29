@@ -1,3 +1,4 @@
+
 // Serwer pośredniczący BRON AI: klucze API żyją tylko tutaj, nigdy w aplikacji.
 import express from "express";
 import path from "node:path";
@@ -10,6 +11,7 @@ const {
   APP_TOKEN,
   ELEVENLABS_API_KEY,
   ELEVENLABS_VOICE_ID,
+  ELEVENLABS_MODEL_ID = "eleven_multilingual_v2",
   MODEL = "claude-sonnet-5-5",
   PORT = 3000
 } = process.env;
@@ -60,6 +62,8 @@ app.post("/api/chat", async (req, res) => {
   if (!msgs.length) return res.status(400).json({ error: "bad_request" });
 
   const useGemini = !!GEMINI_API_KEY;
+  const searchEnabled = Boolean(req.body.search);
+
   try {
     let up;
     if (useGemini) {
@@ -67,18 +71,23 @@ app.post("/api/chat", async (req, res) => {
         systemInstruction: { parts: [{ text: SYS }] },
         contents: msgs.map(m => ({ role: m.role === "user" ? "user" : "model", parts: [{ text: m.content }] }))
       };
-      if (req.body.search) body.tools = [{ google_search: {} }];
+      if (searchEnabled) {
+        body.tools = [{ google_search: {} }];
+      }
       ({ res: up } = await fetchGeminiWithFallback("streamGenerateContent?alt=sse", body));
     } else {
       const url = "https://api.anthropic.com/v1/messages";
       const headers = { "x-api-key": ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" };
       const body = { model: MODEL, max_tokens: 1024, system: SYS, messages: msgs, stream: true };
-      if (req.body.search) body.tools = [{ type: "web_search_20250305", name: "web_search", max_uses: 3 }];
+      if (searchEnabled) {
+        body.tools = [{ type: "web_search_20250305", name: "web_search", max_uses: 3 }];
+      }
       up = await fetch(url, { method: "POST", headers, body: JSON.stringify(body) });
     }
 
     if (!up.ok) {
-      console.error("Błąd dostawcy AI:", up.status, await up.text());
+      const errText = await up.text();
+      console.error("Błąd dostawcy AI:", up.status, "search:", searchEnabled, errText);
       return res.status(502).json({ error: "upstream" });
     }
 
@@ -120,7 +129,7 @@ app.post("/api/chat", async (req, res) => {
     res.write("data: [DONE]\n\n");
     res.end();
   } catch (e) {
-    console.error(e);
+    console.error("Błąd w /api/chat (search:", searchEnabled, "):", e);
     if (!res.headersSent) res.status(500).json({ error: "server" }); else res.end();
   }
 });
@@ -128,13 +137,26 @@ app.post("/api/chat", async (req, res) => {
 // Opcjonalny męski głos z ElevenLabs
 app.post("/api/tts", async (req, res) => {
   if (!ELEVENLABS_API_KEY || !ELEVENLABS_VOICE_ID) return res.status(501).json({ error: "tts_off" });
-  const text = String(req.body.text || "").slice(0, 1500);
-  const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${ELEVENLABS_VOICE_ID}`, {
-    method: "POST", headers: { "xi-api-key": ELEVENLABS_API_KEY, "content-type": "application/json" },
-    body: JSON.stringify({ text, model_id: "eleven_multilingual_v2" })
-  });
-  if (!r.ok) return res.status(502).json({ error: "tts_upstream" });
-  res.set("content-type", "audio/mpeg"); res.send(Buffer.from(await r.arrayBuffer()));
+  const text = String(req.body.text || "").trim().slice(0, 1500);
+  if (!text) return res.status(400).json({ error: "empty_text" });
+
+  try {
+    const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${ELEVENLABS_VOICE_ID}`, {
+      method: "POST",
+      headers: { "xi-api-key": ELEVENLABS_API_KEY, "content-type": "application/json" },
+      body: JSON.stringify({ text, model_id: ELEVENLABS_MODEL_ID })
+    });
+    if (!r.ok) {
+      const errBody = await r.text();
+      console.error("Błąd TTS ElevenLabs:", r.status, errBody);
+      return res.status(502).json({ error: "tts_upstream" });
+    }
+    res.set("content-type", "audio/mpeg");
+    res.send(Buffer.from(await r.arrayBuffer()));
+  } catch (e) {
+    console.error("Wyjątek połączenia TTS ElevenLabs:", e);
+    return res.status(502).json({ error: "tts_upstream" });
+  }
 });
 
 // Diagnostyka: otwórz /diag?t=TWOJE_HASLO w przeglądarce, aby zobaczyć, co odpowiada dostawca AI
@@ -161,4 +183,3 @@ app.get("/diag", async (req, res) => {
 });
 
 app.listen(PORT, () => console.log("BRON AI działa na porcie " + PORT));
-
