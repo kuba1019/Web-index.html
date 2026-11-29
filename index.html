@@ -612,12 +612,13 @@ async function send() {
             if (!d || d === "[DONE]") continue;
             try {
               const j = JSON.parse(d);
-              const chunk = j.text ?? j.delta ?? j.content ?? j.reply ?? j.message ?? "";
+              const chunk = j.t ?? j.text ?? j.delta?.text ?? j.delta ?? j.content ?? j.reply ?? j.message ?? "";
               if (chunk) {
                 ans += chunk;
                 out.innerHTML = formatMsg(ans);
                 $("#msgs").scrollTop = $("#msgs").scrollHeight;
               }
+
             } catch {
               ans += d;
               out.innerHTML = formatMsg(ans);
