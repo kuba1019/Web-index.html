@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#05070D">
+<title>BRON AI</title>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#05070D;--navy:#0A1128;--navy2:#101C3F;--blue:#2F7BFF;--cyan:#5CE1FF;--tx:#E8EEFF;--mute:#7F8DB5;--line:#1B2850;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*,*::before,*::after{box-sizing:inherit}
+html,body{height:100%;margin:0}
+html{scroll-padding-top:env(safe-area-inset-top,0px);background:var(--bg)}
+body{display:flex;flex-direction:column;background:radial-gradient(120% 60% at 50% -10%,#0E1D4A 0%,var(--bg) 60%);color:var(--tx);font:16px/1.5 Sora,system-ui,sans-serif;overflow:hidden}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
+header{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:10px;flex:1;font-weight:700;letter-spacing:.14em;font-size:17px}
+.brand small{display:block;font-weight:400;letter-spacing:0;font-size:11px;color:var(--mute)}
+.ib{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;background:var(--navy);border:1px solid var(--line)}
+.ib:active{background:var(--navy2)}
+.ib svg{width:22px;height:22px;stroke:var(--cyan);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.ib.on{border-color:var(--blue);box-shadow:0 0 14px #2F7BFF66}
+#msgs{flex:1;overflow-y:auto;padding:16px 14px;display:flex;flex-direction:column;gap:12px;overscroll-behavior:contain}
+.m{max-width:86%;padding:11px 14px;border-radius:18px;white-space:pre-wrap;word-wrap:break-word;overflow-wrap:anywhere}
+.u{align-self:flex-end;background:linear-gradient(135deg,#2F7BFF,#1D4FD8);border-bottom-right-radius:6px}
+.a{align-self:flex-start;background:var(--navy);border:1px solid var(--line);border-bottom-left-radius:6px}
+.a code{background:#000;padding:1px 6px;border-radius:6px;color:var(--cyan);font-size:14px}
+.a.err{border-color:#7a2a3a;color:#ffb4c0}
+.hero{margin:auto;text-align:center;padding:0 24px}
+.hero svg{width:92px;height:92px;filter:drop-shadow(0 0 22px #2F7BFF99)}
+.hero h1{margin:14px 0 4px;font-size:24px;letter-spacing:.06em}
+.hero p{margin:0 0 18px;color:var(--mute);font-size:14px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+.chip{padding:10px 14px;border-radius:999px;background:var(--navy);border:1px solid var(--line);font-size:14px}
+.chip:active{border-color:var(--blue)}
+.dots{display:inline-flex;gap:4px}.dots i{width:7px;height:7px;border-radius:50%;background:var(--cyan);animation:b 1s infinite}.dots i:nth-child(2){animation-delay:.15s}.dots i:nth-child(3){animation-delay:.3s}
+@keyframes b{0%,60%,100%{opacity:.25}30%{opacity:1}}
+form{display:flex;align-items:flex-end;gap:8px;padding:10px 12px 12px;border-top:1px solid var(--line);background:#070C1A}
+textarea{flex:1;resize:none;max-height:120px;min-height:46px;padding:11px 14px;border-radius:23px;border:1px solid var(--line);background:var(--navy);color:var(--tx);font:inherit;outline:none}
+textarea:focus{border-color:var(--blue)}
+.send{width:46px;height:46px;border-radius:50%;background:linear-gradient(135deg,var(--blue),var(--cyan));display:grid;place-items:center;flex:none}
+.send svg{width:22px;height:22px;stroke:#04122e;fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.send:disabled{opacity:.4}
+#drawer{position:fixed;inset:0;z-index:20;display:none;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+#drawer.open{display:flex}
+#drawer .sh{width:82%;max-width:340px;background:var(--navy);border-right:1px solid var(--line);display:flex;flex-direction:column;padding:14px}
+#drawer .bd{flex:1;background:#000a}
+.nc{padding:13px;border-radius:14px;background:linear-gradient(135deg,var(--blue),#1D4FD8);font-weight:600;margin-bottom:12px}
+#list{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:6px}
+.h{display:flex;align-items:center;border-radius:12px;border:1px solid transparent}
+.h.cur{border-color:var(--blue);background:var(--navy2)}
+.h button:first-child{flex:1;text-align:left;padding:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.h .x{width:44px;height:44px;color:var(--mute)}
+.empty{color:var(--mute);font-size:14px;padding:8px}
+#vo{position:fixed;inset:0;z-index:30;display:none;flex-direction:column;align-items:center;justify-content:center;gap:22px;background:radial-gradient(circle at 50% 40%,#10265e,#05070D 70%);padding:env(safe-area-inset-top,0px) 24px env(safe-area-inset-bottom,0px)}
+#vo.open{display:flex}
+#orb{width:170px;height:170px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#bff3ff,#2F7BFF 45%,#0a1f6b);box-shadow:0 0 60px #2F7BFF99;transition:transform .2s}
+#orb.listen{animation:p 1.2s infinite}#orb.speak{animation:p .7s infinite}
+@keyframes p{50%{transform:scale(1.1);box-shadow:0 0 90px #5CE1FFaa}}
+#vs{color:var(--cyan);font-weight:600}#vt{color:var(--mute);text-align:center;max-width:320px;min-height:48px;font-size:14px}
+.vb{display:flex;gap:14px}.vb button{padding:14px 22px;border-radius:999px;background:var(--navy);border:1px solid var(--line)}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute"><defs>
+<linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5CE1FF"/><stop offset="1" stop-color="#2F7BFF"/></linearGradient>
+<symbol id="logo" viewBox="0 0 64 64"><path d="M32 3 56 17v30L32 61 8 47V17z" fill="#0A1128" stroke="url(#g)" stroke-width="2.5"/><path d="M23 19h13a7 7 0 0 1 0 13H23zm0 13h15a7.5 7.5 0 0 1 0 15H23z" fill="none" stroke="url(#g)" stroke-width="3" stroke-linejoin="round"/><circle cx="46" cy="19" r="2.5" fill="#5CE1FF"/></symbol></defs></svg>
+
+<header>
+  <button class="ib" id="bMenu" aria-label="Historia rozmów"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></svg></button>
+  <div class="brand"><svg width="34" height="34"><use href="#logo"/></svg><div>BRON AI<small>osobisty asystent</small></div></div>
+  <button class="ib" id="bSpk" aria-label="Czytaj odpowiedzi na głos"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9zM17 9a4 4 0 0 1 0 6M19.5 6.5a8 8 0 0 1 0 11"/></svg></button>
+  <button class="ib" id="bVoice" aria-label="Rozmowa głosowa"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+</header>
+
+<div id="msgs" aria-live="polite"></div>
+
+<form id="f">
+  <button type="button" class="ib" id="bWeb" aria-label="Szukaj w internecie"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg></button>
+  <textarea id="in" rows="1" placeholder="Napisz do BRON AI…" enterkeyhint="send"></textarea>
+  <button class="send" id="go" aria-label="Wyślij"><svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+</form>
+
+<div id="drawer"><div class="sh"><button class="nc" id="bNew">+ Nowa rozmowa</button><div id="list"></div></div><div class="bd" id="bd"></div></div>
+
+<div id="vo"><svg width="56" height="56"><use href="#logo"/></svg><div id="orb"></div><div id="vs">Dotknij, aby mówić</div><div id="vt"></div>
+<div class="vb"><button id="vTalk">Mów</button><button id="vEnd">Zakończ</button></div></div>
+
+<script>
+// === USTAWIENIA: wpisz adres swojego serwera i token z pliku .env ===
+window.BRON_API="";   // np. "https://bron-ai.twojadomena.pl" (puste = ten sam serwer)
+window.BRON_TOKEN=""; // taki sam jak APP_TOKEN
+const $=s=>document.querySelector(s);
+const SYS="Jesteś BRON AI – osobistym asystentem w języku polskim. Rozmawiasz naturalnie, rzeczowo i z klasą, zwracasz się do użytkownika bezpośrednio. Odpowiadaj po polsku, zwięźle (na telefonie), bez zbędnych wstępów. Pamiętasz cały kontekst tej rozmowy. ";
+let chats=[],cur=null,speakOn=false,busy=false,voiceMode=false,rec=null;
+try{chats=JSON.parse(localStorage.getItem("bron.chats")||"[]");speakOn=localStorage.getItem("bron.spk")==="1"}catch(e){}
+const save=()=>{try{localStorage.setItem("bron.chats",JSON.stringify(chats.slice(0,50)))}catch(e){}};
+const esc=s=>s.replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const md=s=>esc(s).replace(/`([^`]+)`/g,"<code>$1</code>").replace(/\*\*([^*]+)\*\*/g,"<b>$1</b>");
+const chat=()=>chats.find(c=>c.id===cur);
+
+function newChat(){cur=null;render();$("#drawer").classList.remove("open")}
+function render(){
+  const box=$("#msgs");box.innerHTML="";const c=chat();
+  if(!c||!c.msgs.length){
+    box.innerHTML='<div class="hero"><svg><use href="#logo"/></svg><h1>BRON AI</h1><p>W czym mogę dziś pomóc?</p><div class="chips"></div></div>';
+    ["Zaplanuj mój dzień","Wytłumacz mi coś prosto","Pomóż napisać wiadomość","Burza mózgów"].forEach(t=>{const b=document.createElement("button");b.className="chip";b.textContent=t;b.onclick=()=>{$("#in").value=t;send()};box.querySelector(".chips").append(b)});
+  }else c.msgs.forEach(m=>bubble(m.r,m.t));
+  box.scrollTop=box.scrollHeight;
+  $("#bSpk").classList.toggle("on",speakOn);
+}
+function bubble(r,t){const d=document.createElement("div");d.className="m "+r;if(r==="a")d.innerHTML=md(t);else d.textContent=t;$("#msgs").append(d);$("#msgs").scrollTop=1e9;return d}
+
+const API_URL=window.BRON_API||"",TOKEN=window.BRON_TOKEN||"";let searchOn=false;
+async function send(txt){
+  const inp=$("#in");const text=(txt??inp.value).trim();if(!text||busy)return;
+  inp.value="";inp.style.height="";busy=true;$("#go").disabled=true;
+  let c=chat();
+  if(!c){c={id:Date.now().toString(36),title:text.slice(0,40),ts:Date.now(),msgs:[]};chats.unshift(c);cur=c.id}
+  c.msgs.push({r:"u",t:text});$(".hero")?.remove();bubble("u",text);
+  const out=bubble("a","");out.innerHTML='<span class="dots"><i></i><i></i><i></i></span>';
+  let ans="",failed=false;
+  try{
+    const hist=c.msgs.slice(-24).map(m=>({role:m.r==="u"?"user":"assistant",content:m.t}));
+    const r=await fetch(API_URL+"/api/chat",{method:"POST",headers:{"content-type":"application/json","x-app-token":TOKEN},body:JSON.stringify({messages:hist,search:searchOn})});
+    if(!r.ok)throw new Error(r.status===429?"Za dużo zapytań. Odczekaj chwilę.":r.status===401?"Brak autoryzacji. Sprawdź token w index.html.":"Serwer nie odpowiada poprawnie.");
+    const rd=r.body.getReader(),dec=new TextDecoder();let buf="";
+    for(;;){const {done,value}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});const parts=buf.split("\n\n");buf=parts.pop();
+      for(const p of parts){if(!p.startsWith("data: "))continue;const d=p.slice(6);if(d==="[DONE]")continue;try{const j=JSON.parse(d);if(j.t){ans+=j.t;out.innerHTML=md(ans);$("#msgs").scrollTop=1e9}}catch(e){}}}
+    if(!ans)throw new Error("Pusta odpowiedź.");
+  }catch(e){failed=true;out.classList.add("err");out.textContent=e.message||"Brak połączenia z serwerem."}
+  if(!failed)c.msgs.push({r:"a",t:ans});
+  c.ts=Date.now();save();busy=false;$("#go").disabled=false;
+  if(!failed&&(speakOn||voiceMode))speak(ans);else if(voiceMode)listen();
+}
+
+/* GŁOS – syntezator (męski głos pl-PL) */
+let voices=[];const loadV=()=>{voices=speechSynthesis?.getVoices?.()||[]};
+if("speechSynthesis"in window){loadV();speechSynthesis.onvoiceschanged=loadV}
+function maleVoice(){
+  const pl=voices.filter(v=>/^pl/i.test(v.lang));
+  return pl.find(v=>/marek|jakub|adam|krzysztof|male/i.test(v.name)&&!/female/i.test(v.name))||pl.find(v=>!/paulina|zosia|ewa|agnieszka|maja|female|zofia/i.test(v.name))||pl[0]||null;
+}
+function speakLocal(t){
+  if(!("speechSynthesis"in window)){if(voiceMode)listen();return}
+  speechSynthesis.cancel();
+  const clean=t.replace(/[`*#_>]/g,"");
+  const u=new SpeechSynthesisUtterance(clean);u.lang="pl-PL";const v=maleVoice();if(v)u.voice=v;
+  u.pitch=.7;u.rate=1;
+  if(voiceMode){setVo("speak","BRON AI mówi…",t)}
+  u.onend=()=>{if(voiceMode)listen()};u.onerror=u.onend;
+  speechSynthesis.speak(u);
+}
+
+let aud=null;
+async function speak(t){
+  try{
+    const r=await fetch(API_URL+"/api/tts",{method:"POST",headers:{"content-type":"application/json","x-app-token":TOKEN},body:JSON.stringify({text:t})});
+    if(!r.ok)throw 0;
+    aud?.pause();aud=new Audio(URL.createObjectURL(await r.blob()));
+    if(voiceMode)setVo("speak","BRON AI mówi…",t);
+    aud.onended=()=>{if(voiceMode)listen()};await aud.play();
+  }catch(e){speakLocal(t)}
+}
+/* GŁOS – rozpoznawanie mowy */
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+function setVo(cls,st,tx){$("#orb").className=cls;$("#vs").textContent=st;$("#vt").textContent=tx||""}
+async function listenNative(){
+  const P=window.Capacitor.Plugins.SpeechRecognition;
+  try{
+    const perm=await P.requestPermissions();if(perm.speechRecognition==="denied"){setVo("","Zezwól na mikrofon w ustawieniach telefonu","");return}
+    await P.removeAllListeners();let t="";
+    P.addListener("partialResults",d=>{t=d.matches?.[0]||"";$("#vt").textContent=t});
+    P.addListener("listeningState",d=>{if(d.status==="stopped"&&voiceMode){if(t.trim()){const x=t.trim();t="";setVo("","Myślę…",x);send(x)}else setVo("","Dotknij „Mów”","")}});
+    setVo("listen","Słucham…","");await P.start({language:"pl-PL",partialResults:true,popup:false});
+  }catch(e){setVo("","Mikrofon niedostępny","")}
+}
+async function listen(){
+  if(!voiceMode||busy)return;
+  if(window.Capacitor?.isNativePlatform?.())return listenNative();
+  if(SR){
+    try{rec=new SR();rec.lang="pl-PL";rec.interimResults=true;rec.continuous=false;
+      let fin="";
+      rec.onresult=e=>{let t="";for(const r of e.results){t+=r[0].transcript;if(r.isFinal)fin=t}$("#vt").textContent=t};
+      rec.onend=()=>{if(!voiceMode)return;const t=$("#vt").textContent.trim();if(t){setVo("","Myślę…",t);send(t)}else setVo("","Dotknij, aby mówić","")};
+      rec.onerror=e=>{setVo("","Mikrofon niedostępny – dotknij „Mów”, aby spróbować ponownie","")};
+      setVo("listen","Słucham…","");rec.start();return;
+    }catch(e){}
+  }
+  try{
+    const d=await claude.use("dictation");
+    if(!d){setVo("","Rozpoznawanie mowy niedostępne w tej przeglądarce. Użyj pisania.","");return}
+    let t="";d.onFinal(({text})=>{t+=" "+text;$("#vt").textContent=t});
+    d.onState(({state})=>{if(state==="idle"&&voiceMode&&t.trim()){const x=t.trim();t="";setVo("","Myślę…",x);send(x)}});
+    setVo("listen","Słucham…","");await d.start();
+  }catch(e){setVo("","Rozpoznawanie mowy niedostępne w tej przeglądarce. Użyj pisania.","")}
+}
+function openVoice(){voiceMode=true;$("#vo").classList.add("open");listen()}
+function closeVoice(){voiceMode=false;$("#vo").classList.remove("open");try{rec?.abort()}catch(e){}speechSynthesis?.cancel?.()}
+
+/* Historia */
+function drawList(){
+  const l=$("#list");l.innerHTML="";
+  if(!chats.length){l.innerHTML='<div class="empty">Brak rozmów. Zacznij pierwszą.</div>';return}
+  chats.forEach(c=>{
+    const row=document.createElement("div");row.className="h"+(c.id===cur?" cur":"");
+    const b=document.createElement("button");b.textContent=c.title;b.onclick=()=>{cur=c.id;render();$("#drawer").classList.remove("open")};
+    const x=document.createElement("button");x.className="x";x.textContent="✕";x.setAttribute("aria-label","Usuń rozmowę");
+    x.onclick=()=>{chats=chats.filter(k=>k.id!==c.id);if(cur===c.id)cur=null;save();render();drawList()};
+    row.append(b,x);l.append(row);
+  });
+}
+$("#bMenu").onclick=()=>{drawList();$("#drawer").classList.add("open")};
+$("#bd").onclick=()=>$("#drawer").classList.remove("open");
+$("#bNew").onclick=newChat;
+$("#bSpk").onclick=()=>{speakOn=!speakOn;try{localStorage.setItem("bron.spk",speakOn?"1":"0")}catch(e){}if(!speakOn)speechSynthesis?.cancel?.();render()};
+$("#bVoice").onclick=openVoice;$("#vEnd").onclick=closeVoice;
+$("#vTalk").onclick=()=>{speechSynthesis?.cancel?.();listen()};$("#orb").onclick=$("#vTalk").onclick;
+$("#bWeb").onclick=()=>{searchOn=!searchOn;$("#bWeb").classList.toggle("on",searchOn)};
+$("#f").onsubmit=e=>{e.preventDefault();send()};
+$("#in").addEventListener("input",e=>{e.target.style.height="auto";e.target.style.height=Math.min(e.target.scrollHeight,120)+"px"});
+render();
+</script>
+</body>
+</html>
