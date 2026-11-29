@@ -1,7 +1,7 @@
 // Serwer pośredniczący BRON AI: klucze API żyją tylko tutaj, nigdy w aplikacji.
 import express from "express";
 import path from "node:path";
-const { ANTHROPIC_API_KEY, GEMINI_API_KEY, GEMINI_MODEL = "gemini-2.5-flash", APP_TOKEN, ELEVENLABS_API_KEY, ELEVENLABS_VOICE_ID,
+const { ANTHROPIC_API_KEY, GEMINI_API_KEY, GEMINI_MODEL = "gemini-3.8-flash" , APP_TOKEN, ELEVENLABS_API_KEY, ELEVENLABS_VOICE_ID,
   MODEL = "claude-sonnet-5-5", PORT = 3000 } = process.env;
 if (!ANTHROPIC_API_KEY && !GEMINI_API_KEY) { console.error("Ustaw GEMINI_API_KEY (darmowy) albo ANTHROPIC_API_KEY"); process.exit(1); }
 
