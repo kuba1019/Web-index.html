@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="pl">
 <head>
@@ -88,138 +89,465 @@ textarea:focus{border-color:var(--blue)}
 <div class="vb"><button id="vTalk">Mów</button><button id="vEnd">Zakończ</button></div></div>
 
 <script>
-// === USTAWIENIA: wpisz adres swojego serwera i token z pliku .env ===
-window.BRON_API="bron-kot-2917-lampa-wisnia";  // np. "https://bron-ai.twojadomena.pl" (puste = ten sam serwer)
-window.BRON_TOKEN="bron-kot-2917-lampa-wisnia" ; // taki sam jak APP_TOKEN
 const $=s=>document.querySelector(s);
-const SYS="Jesteś BRON AI – osobistym asystentem w języku polskim. Rozmawiasz naturalnie, rzeczowo i z klasą, zwracasz się do użytkownika bezpośrednio. Odpowiadaj po polsku, zwięźle (na telefonie), bez zbędnych wstępów. Pamiętasz cały kontekst tej rozmowy. ";
+
+// Adres głównego serwera Render
+const API_URL="https://web-index-html-2.onrender.com";
+
+// Token jest pytany przy pierwszym uruchomieniu.
+// Nie jest zapisany w publicznym kodzie HTML.
+let TOKEN="";
+try{TOKEN=localStorage.getItem("bron.ai.token")||""}catch(e){}
+
+async function apiFetch(path,options={}){
+  const saveToken=value=>{
+    TOKEN=value.trim();
+    try{localStorage.setItem("bron.ai.token",TOKEN)}catch(e){}
+  };
+
+  if(!TOKEN){
+    const entered=prompt("Wpisz token aplikacji BRON AI:");
+    if(!entered||!entered.trim())throw new Error("Nie wpisano tokenu aplikacji.");
+    saveToken(entered);
+  }
+
+  const makeRequest=token=>fetch(API_URL+path,{
+    ...options,
+    headers:{
+      ...(options.headers||{}),
+      "x-app-token":token
+    }
+  });
+
+  let response=await makeRequest(TOKEN);
+
+  // Jeśli token został zmieniony na Render, poproś o nowy.
+  if(response.status===401){
+    const entered=prompt("Token jest nieprawidłowy. Wpisz aktualny token aplikacji:");
+    if(!entered||!entered.trim())return response;
+    saveToken(entered);
+    response=await makeRequest(TOKEN);
+  }
+
+  return response;
+}
+
+const SYS="Jesteś BRON AI – osobistym asystentem w języku polskim. Rozmawiasz naturalnie, rzeczowo i z klasą. Odpowiadaj po polsku, zwięźle (na telefonie), bez zbędnych wstępów. Pamiętasz cały kontekst tej rozmowy.";
+
 let chats=[],cur=null,speakOn=false,busy=false,voiceMode=false,rec=null;
-try{chats=JSON.parse(localStorage.getItem("bron.chats")||"[]");speakOn=localStorage.getItem("bron.spk")==="1"}catch(e){}
-const save=()=>{try{localStorage.setItem("bron.chats",JSON.stringify(chats.slice(0,50)))}catch(e){}};
+
+try{
+  chats=JSON.parse(localStorage.getItem("bron.chats")||"[]");
+  speakOn=localStorage.getItem("bron.spk")==="1";
+}catch(e){}
+
+const save=()=>{
+  try{localStorage.setItem("bron.chats",JSON.stringify(chats.slice(0,50)))}catch(e){}
+};
+
 const esc=s=>s.replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const md=s=>esc(s).replace(/`([^`]+)`/g,"<code>$1</code>").replace(/\*\*([^*]+)\*\*/g,"<b>$1</b>");
 const chat=()=>chats.find(c=>c.id===cur);
 
-function newChat(){cur=null;render();$("#drawer").classList.remove("open")}
+function newChat(){
+  cur=null;
+  render();
+  $("#drawer").classList.remove("open");
+}
+
 function render(){
-  const box=$("#msgs");box.innerHTML="";const c=chat();
+  const box=$("#msgs");
+  box.innerHTML="";
+  const c=chat();
+
   if(!c||!c.msgs.length){
     box.innerHTML='<div class="hero"><svg><use href="#logo"/></svg><h1>BRON AI</h1><p>W czym mogę dziś pomóc?</p><div class="chips"></div></div>';
-    ["Zaplanuj mój dzień","Wytłumacz mi coś prosto","Pomóż napisać wiadomość","Burza mózgów"].forEach(t=>{const b=document.createElement("button");b.className="chip";b.textContent=t;b.onclick=()=>{$("#in").value=t;send()};box.querySelector(".chips").append(b)});
-  }else c.msgs.forEach(m=>bubble(m.r,m.t));
+    ["Zaplanuj mój dzień","Wytłumacz mi coś prosto","Pomóż napisać wiadomość","Burza mózgów"].forEach(t=>{
+      const b=document.createElement("button");
+      b.className="chip";
+      b.textContent=t;
+      b.onclick=()=>{$("#in").value=t;send()};
+      box.querySelector(".chips").append(b);
+    });
+  }else{
+    c.msgs.forEach(m=>bubble(m.r,m.t));
+  }
+
   box.scrollTop=box.scrollHeight;
   $("#bSpk").classList.toggle("on",speakOn);
 }
-function bubble(r,t){const d=document.createElement("div");d.className="m "+r;if(r==="a")d.innerHTML=md(t);else d.textContent=t;$("#msgs").append(d);$("#msgs").scrollTop=1e9;return d}
 
-const API_URL=window.BRON_API||"",TOKEN=window.BRON_TOKEN||"";let searchOn=false;
-async function send(txt){
-  const inp=$("#in");const text=(txt??inp.value).trim();if(!text||busy)return;
-  inp.value="";inp.style.height="";busy=true;$("#go").disabled=true;
-  let c=chat();
-  if(!c){c={id:Date.now().toString(36),title:text.slice(0,40),ts:Date.now(),msgs:[]};chats.unshift(c);cur=c.id}
-  c.msgs.push({r:"u",t:text});$(".hero")?.remove();bubble("u",text);
-  const out=bubble("a","");out.innerHTML='<span class="dots"><i></i><i></i><i></i></span>';
-  let ans="",failed=false;
-  try{
-    const hist=c.msgs.slice(-24).map(m=>({role:m.r==="u"?"user":"assistant",content:m.t}));
-    const r=await fetch(API_URL+"/api/chat",{method:"POST",headers:{"content-type":"application/json","x-app-token":TOKEN},body:JSON.stringify({messages:hist,search:searchOn})});
-    if(!r.ok)throw new Error(r.status===429?"Za dużo zapytań. Odczekaj chwilę.":r.status===401?"Brak autoryzacji. Sprawdź token w index.html.":"Serwer nie odpowiada poprawnie.");
-    const rd=r.body.getReader(),dec=new TextDecoder();let buf="";
-    for(;;){const {done,value}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});const parts=buf.split("\n\n");buf=parts.pop();
-      for(const p of parts){if(!p.startsWith("data: "))continue;const d=p.slice(6);if(d==="[DONE]")continue;try{const j=JSON.parse(d);if(j.t){ans+=j.t;out.innerHTML=md(ans);$("#msgs").scrollTop=1e9}}catch(e){}}}
-    if(!ans)throw new Error("Pusta odpowiedź.");
-  }catch(e){failed=true;out.classList.add("err");out.textContent=e.message||"Brak połączenia z serwerem."}
-  if(!failed)c.msgs.push({r:"a",t:ans});
-  c.ts=Date.now();save();busy=false;$("#go").disabled=false;
-  if(!failed&&(speakOn||voiceMode))speak(ans);else if(voiceMode)listen();
+function bubble(r,t){
+  const d=document.createElement("div");
+  d.className="m "+r;
+  if(r==="a")d.innerHTML=md(t);
+  else d.textContent=t;
+  $("#msgs").append(d);
+  $("#msgs").scrollTop=1e9;
+  return d;
 }
 
-/* GŁOS – syntezator (męski głos pl-PL) */
-let voices=[];const loadV=()=>{voices=speechSynthesis?.getVoices?.()||[]};
-if("speechSynthesis"in window){loadV();speechSynthesis.onvoiceschanged=loadV}
+let searchOn=false;
+
+async function send(txt){
+  const inp=$("#in");
+  const text=(txt??inp.value).trim();
+  if(!text||busy)return;
+
+  inp.value="";
+  inp.style.height="";
+  busy=true;
+  $("#go").disabled=true;
+
+  let c=chat();
+
+  if(!c){
+    c={id:Date.now().toString(36),title:text.slice(0,40),ts:Date.now(),msgs:[]};
+    chats.unshift(c);
+    cur=c.id;
+  }
+
+  c.msgs.push({r:"u",t:text});
+  $(".hero")?.remove();
+  bubble("u",text);
+
+  const out=bubble("a","");
+  out.innerHTML='<span class="dots"><i></i><i></i><i></i></span>';
+
+  let ans="",failed=false;
+
+  try{
+    const hist=c.msgs.slice(-24).map(m=>({
+      role:m.r==="u"?"user":"assistant",
+      content:m.t
+    }));
+
+    const r=await apiFetch("/api/chat",{
+      method:"POST",
+      headers:{"content-type":"application/json"},
+      body:JSON.stringify({messages:hist,search:searchOn})
+    });
+
+    if(!r.ok){
+      if(r.status===429)throw new Error("Za dużo zapytań. Odczekaj chwilę.");
+      if(r.status===401)throw new Error("Brak autoryzacji. Sprawdź token aplikacji.");
+      throw new Error("Serwer nie odpowiada poprawnie. Kod: "+r.status);
+    }
+
+    const rd=r.body.getReader();
+    const dec=new TextDecoder();
+    let buf="";
+
+    for(;;){
+      const {done,value}=await rd.read();
+      if(done)break;
+
+      buf+=dec.decode(value,{stream:true}).replace(/\r\n/g,"\n");
+      const parts=buf.split("\n\n");
+      buf=parts.pop()||"";
+
+      for(const p of parts){
+        const line=p.split("\n").find(l=>l.startsWith("data: "));
+        if(!line)continue;
+
+        const d=line.slice(6);
+        if(d==="[DONE]")continue;
+
+        try{
+          const j=JSON.parse(d);
+          if(j.t){
+            ans+=j.t;
+            out.innerHTML=md(ans);
+            $("#msgs").scrollTop=1e9;
+          }
+        }catch(e){}
+      }
+    }
+
+    if(!ans)throw new Error("Pusta odpowiedź. Sprawdź konfigurację AI na serwerze.");
+
+  }catch(e){
+    failed=true;
+    out.classList.add("err");
+    out.textContent=e.message||"Brak połączenia z serwerem.";
+  }
+
+  if(!failed)c.msgs.push({r:"a",t:ans});
+
+  c.ts=Date.now();
+  save();
+
+  busy=false;
+  $("#go").disabled=false;
+
+  if(!failed&&(speakOn||voiceMode))speak(ans);
+  else if(voiceMode)listen();
+}
+
+/* GŁOS – syntezator mowy */
+
+let voices=[];
+
+const loadV=()=>{voices=speechSynthesis?.getVoices?.()||[]};
+
+if("speechSynthesis"in window){
+  loadV();
+  speechSynthesis.onvoiceschanged=loadV;
+}
+
 function maleVoice(){
   const pl=voices.filter(v=>/^pl/i.test(v.lang));
-  return pl.find(v=>/marek|jakub|adam|krzysztof|male/i.test(v.name)&&!/female/i.test(v.name))||pl.find(v=>!/paulina|zosia|ewa|agnieszka|maja|female|zofia/i.test(v.name))||pl[0]||null;
+  return pl.find(v=>/marek|jakub|adam|krzysztof|male/i.test(v.name)&&!/female/i.test(v.name))
+    ||pl.find(v=>!/paulina|zosia|ewa|agnieszka|maja|female|zofia/i.test(v.name))
+    ||pl[0]||null;
 }
+
 function speakLocal(t){
-  if(!("speechSynthesis"in window)){if(voiceMode)listen();return}
+  if(!("speechSynthesis"in window)){
+    if(voiceMode)listen();
+    return;
+  }
+
   speechSynthesis.cancel();
+
   const clean=t.replace(/[`*#_>]/g,"");
-  const u=new SpeechSynthesisUtterance(clean);u.lang="pl-PL";const v=maleVoice();if(v)u.voice=v;
-  u.pitch=.7;u.rate=1;
-  if(voiceMode){setVo("speak","BRON AI mówi…",t)}
-  u.onend=()=>{if(voiceMode)listen()};u.onerror=u.onend;
+  const u=new SpeechSynthesisUtterance(clean);
+  u.lang="pl-PL";
+
+  const v=maleVoice();
+  if(v)u.voice=v;
+
+  u.pitch=.7;
+  u.rate=1;
+
+  if(voiceMode)setVo("speak","BRON AI mówi…",t);
+
+  u.onend=()=>{if(voiceMode)listen()};
+  u.onerror=u.onend;
+
   speechSynthesis.speak(u);
 }
 
 let aud=null;
+
 async function speak(t){
   try{
-    const r=await fetch(API_URL+"/api/tts",{method:"POST",headers:{"content-type":"application/json","x-app-token":TOKEN},body:JSON.stringify({text:t})});
-    if(!r.ok)throw 0;
-    aud?.pause();aud=new Audio(URL.createObjectURL(await r.blob()));
+    const r=await apiFetch("/api/tts",{
+      method:"POST",
+      headers:{"content-type":"application/json"},
+      body:JSON.stringify({text:t})
+    });
+
+    if(!r.ok)throw new Error("TTS niedostępny");
+
+    aud?.pause();
+    aud=new Audio(URL.createObjectURL(await r.blob()));
+
     if(voiceMode)setVo("speak","BRON AI mówi…",t);
-    aud.onended=()=>{if(voiceMode)listen()};await aud.play();
-  }catch(e){speakLocal(t)}
+
+    aud.onended=()=>{if(voiceMode)listen()};
+    await aud.play();
+
+  }catch(e){
+    speakLocal(t);
+  }
 }
+
 /* GŁOS – rozpoznawanie mowy */
+
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-function setVo(cls,st,tx){$("#orb").className=cls;$("#vs").textContent=st;$("#vt").textContent=tx||""}
+
+function setVo(cls,st,tx){
+  $("#orb").className=cls;
+  $("#vs").textContent=st;
+  $("#vt").textContent=tx||"";
+}
+
 async function listenNative(){
   const P=window.Capacitor.Plugins.SpeechRecognition;
+
   try{
-    const perm=await P.requestPermissions();if(perm.speechRecognition==="denied"){setVo("","Zezwól na mikrofon w ustawieniach telefonu","");return}
-    await P.removeAllListeners();let t="";
-    P.addListener("partialResults",d=>{t=d.matches?.[0]||"";$("#vt").textContent=t});
-    P.addListener("listeningState",d=>{if(d.status==="stopped"&&voiceMode){if(t.trim()){const x=t.trim();t="";setVo("","Myślę…",x);send(x)}else setVo("","Dotknij „Mów”","")}});
-    setVo("listen","Słucham…","");await P.start({language:"pl-PL",partialResults:true,popup:false});
-  }catch(e){setVo("","Mikrofon niedostępny","")}
+    const perm=await P.requestPermissions();
+
+    if(perm.speechRecognition==="denied"){
+      setVo("","Zezwól na mikrofon w ustawieniach telefonu","");
+      return;
+    }
+
+    await P.removeAllListeners();
+    let t="";
+
+    P.addListener("partialResults",d=>{
+      t=d.matches?.[0]||"";
+      $("#vt").textContent=t;
+    });
+
+    P.addListener("listeningState",d=>{
+      if(d.status==="stopped"&&voiceMode){
+        if(t.trim()){
+          const x=t.trim();
+          t="";
+          setVo("","Myślę…",x);
+          send(x);
+        }else{
+          setVo("","Dotknij „Mów”","");
+        }
+      }
+    });
+
+    setVo("listen","Słucham…","");
+    await P.start({language:"pl-PL",partialResults:true,popup:false});
+
+  }catch(e){
+    setVo("","Mikrofon niedostępny","");
+  }
 }
+
 async function listen(){
   if(!voiceMode||busy)return;
-  if(window.Capacitor?.isNativePlatform?.())return listenNative();
+
+  if(window.Capacitor?.isNativePlatform?.()){
+    return listenNative();
+  }
+
   if(SR){
-    try{rec=new SR();rec.lang="pl-PL";rec.interimResults=true;rec.continuous=false;
+    try{
+      rec=new SR();
+      rec.lang="pl-PL";
+      rec.interimResults=true;
+      rec.continuous=false;
+
       let fin="";
-      rec.onresult=e=>{let t="";for(const r of e.results){t+=r[0].transcript;if(r.isFinal)fin=t}$("#vt").textContent=t};
-      rec.onend=()=>{if(!voiceMode)return;const t=$("#vt").textContent.trim();if(t){setVo("","Myślę…",t);send(t)}else setVo("","Dotknij, aby mówić","")};
-      rec.onerror=e=>{setVo("","Mikrofon niedostępny – dotknij „Mów”, aby spróbować ponownie","")};
-      setVo("listen","Słucham…","");rec.start();return;
+
+      rec.onresult=e=>{
+        let t="";
+        for(const r of e.results){
+          t+=r[0].transcript;
+          if(r.isFinal)fin=t;
+        }
+        $("#vt").textContent=t;
+      };
+
+      rec.onend=()=>{
+        if(!voiceMode)return;
+        const t=$("#vt").textContent.trim();
+        if(t){
+          setVo("","Myślę…",t);
+          send(t);
+        }else{
+          setVo("","Dotknij, aby mówić","");
+        }
+      };
+
+      rec.onerror=e=>{
+        setVo("","Mikrofon niedostępny – dotknij „Mów”, aby spróbować ponownie","");
+      };
+
+      setVo("listen","Słucham…","");
+      rec.start();
+      return;
+
     }catch(e){}
   }
-  try{
-    const d=await claude.use("dictation");
-    if(!d){setVo("","Rozpoznawanie mowy niedostępne w tej przeglądarce. Użyj pisania.","");return}
-    let t="";d.onFinal(({text})=>{t+=" "+text;$("#vt").textContent=t});
-    d.onState(({state})=>{if(state==="idle"&&voiceMode&&t.trim()){const x=t.trim();t="";setVo("","Myślę…",x);send(x)}});
-    setVo("listen","Słucham…","");await d.start();
-  }catch(e){setVo("","Rozpoznawanie mowy niedostępne w tej przeglądarce. Użyj pisania.","")}
-}
-function openVoice(){voiceMode=true;$("#vo").classList.add("open");listen()}
-function closeVoice(){voiceMode=false;$("#vo").classList.remove("open");try{rec?.abort()}catch(e){}speechSynthesis?.cancel?.()}
 
-/* Historia */
+  setVo("","Rozpoznawanie mowy niedostępne w tej przeglądarce. Użyj pisania.","");
+}
+
+function openVoice(){
+  voiceMode=true;
+  $("#vo").classList.add("open");
+  listen();
+}
+
+function closeVoice(){
+  voiceMode=false;
+  $("#vo").classList.remove("open");
+  try{rec?.abort()}catch(e){}
+  speechSynthesis?.cancel?.();
+  aud?.pause();
+}
+
+/* Historia rozmów */
+
 function drawList(){
-  const l=$("#list");l.innerHTML="";
-  if(!chats.length){l.innerHTML='<div class="empty">Brak rozmów. Zacznij pierwszą.</div>';return}
+  const l=$("#list");
+  l.innerHTML="";
+
+  if(!chats.length){
+    l.innerHTML='<div class="empty">Brak rozmów. Zacznij pierwszą.</div>';
+    return;
+  }
+
   chats.forEach(c=>{
-    const row=document.createElement("div");row.className="h"+(c.id===cur?" cur":"");
-    const b=document.createElement("button");b.textContent=c.title;b.onclick=()=>{cur=c.id;render();$("#drawer").classList.remove("open")};
-    const x=document.createElement("button");x.className="x";x.textContent="✕";x.setAttribute("aria-label","Usuń rozmowę");
-    x.onclick=()=>{chats=chats.filter(k=>k.id!==c.id);if(cur===c.id)cur=null;save();render();drawList()};
-    row.append(b,x);l.append(row);
+    const row=document.createElement("div");
+    row.className="h"+(c.id===cur?" cur":"");
+
+    const b=document.createElement("button");
+    b.textContent=c.title;
+    b.onclick=()=>{
+      cur=c.id;
+      render();
+      $("#drawer").classList.remove("open");
+    };
+
+    const x=document.createElement("button");
+    x.className="x";
+    x.textContent="✕";
+    x.setAttribute("aria-label","Usuń rozmowę");
+
+    x.onclick=()=>{
+      chats=chats.filter(k=>k.id!==c.id);
+      if(cur===c.id)cur=null;
+      save();
+      render();
+      drawList();
+    };
+
+    row.append(b,x);
+    l.append(row);
   });
 }
-$("#bMenu").onclick=()=>{drawList();$("#drawer").classList.add("open")};
+
+$("#bMenu").onclick=()=>{
+  drawList();
+  $("#drawer").classList.add("open");
+};
+
 $("#bd").onclick=()=>$("#drawer").classList.remove("open");
 $("#bNew").onclick=newChat;
-$("#bSpk").onclick=()=>{speakOn=!speakOn;try{localStorage.setItem("bron.spk",speakOn?"1":"0")}catch(e){}if(!speakOn)speechSynthesis?.cancel?.();render()};
-$("#bVoice").onclick=openVoice;$("#vEnd").onclick=closeVoice;
-$("#vTalk").onclick=()=>{speechSynthesis?.cancel?.();listen()};$("#orb").onclick=$("#vTalk").onclick;
-$("#bWeb").onclick=()=>{searchOn=!searchOn;$("#bWeb").classList.toggle("on",searchOn)};
-$("#f").onsubmit=e=>{e.preventDefault();send()};
-$("#in").addEventListener("input",e=>{e.target.style.height="auto";e.target.style.height=Math.min(e.target.scrollHeight,120)+"px"});
+
+$("#bSpk").onclick=()=>{
+  speakOn=!speakOn;
+  try{localStorage.setItem("bron.spk",speakOn?"1":"0")}catch(e){}
+  if(!speakOn)speechSynthesis?.cancel?.();
+  render();
+};
+
+$("#bVoice").onclick=openVoice;
+$("#vEnd").onclick=closeVoice;
+
+$("#vTalk").onclick=()=>{
+  speechSynthesis?.cancel?.();
+  listen();
+};
+
+$("#orb").onclick=$("#vTalk").onclick;
+
+$("#bWeb").onclick=()=>{
+  searchOn=!searchOn;
+  $("#bWeb").classList.toggle("on",searchOn);
+};
+
+$("#f").onsubmit=e=>{
+  e.preventDefault();
+  send();
+};
+
+$("#in").addEventListener("input",e=>{
+  e.target.style.height="auto";
+  e.target.style.height=Math.min(e.target.scrollHeight,120)+"px";
+});
+
 render();
 </script>
 </body>
