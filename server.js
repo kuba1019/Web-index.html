@@ -88,7 +88,7 @@ app.use("/api", (req, res, next) => {
   next();
 });
 
-// Autoryzacja tylko dla BRON AI i ElevenLabs
+// Autoryzacja BRON AI i ElevenLabs
 function requireAppToken(req, res, next) {
   if (APP_TOKEN && req.get("x-app-token") !== APP_TOKEN) {
     return res.status(401).json({
@@ -104,8 +104,6 @@ const sleep = ms =>
 
 // --------------------------------------------------
 // BRON PARTS FINDER – wyszukiwanie numerów OEM
-// Ta trasa nie wymaga APP_TOKEN.
-// Klucz AutoPartsAPI pozostaje na serwerze.
 // --------------------------------------------------
 
 app.post("/api/parts/search", async (req, res) => {
@@ -255,22 +253,92 @@ async function fetchGeminiWithFallback(action, body) {
 }
 
 // --------------------------------------------------
+// NORMALIZACJA WIADOMOŚCI
+// Obsługuje nowy i starszy format aplikacji.
+// --------------------------------------------------
+
+function normalizeMessages(body) {
+  let source = [];
+
+  if (Array.isArray(body?.messages)) {
+    source = body.messages;
+
+  } else if (Array.isArray(body?.message)) {
+    source = body.message;
+
+  } else if (typeof body?.message === "string") {
+    source = [{
+      role: "user",
+      content: body.message
+    }];
+
+  } else if (
+    body?.message &&
+    typeof body.message === "object"
+  ) {
+    source = [body.message];
+
+  } else if (typeof body?.text === "string") {
+    source = [{
+      role: "user",
+      content: body.text
+    }];
+  }
+
+  return source
+    .map(m => {
+      if (!m || typeof m !== "object") return null;
+
+      let role = m.role || m.r;
+      let content = m.content ?? m.t;
+
+      if (role === "u" || role === "user") {
+        role = "user";
+      } else if (
+        role === "a" ||
+        role === "assistant" ||
+        role === "model"
+      ) {
+        role = "assistant";
+      } else {
+        return null;
+      }
+
+      if (typeof content !== "string") return null;
+
+      content = content.trim();
+
+      if (!content) return null;
+
+      return { role, content };
+    })
+    .filter(Boolean)
+    .slice(-24);
+}
+
+// --------------------------------------------------
 // BRON AI – rozmowa
-// Wymaga APP_TOKEN, jeśli jest ustawiony.
 // --------------------------------------------------
 
 app.post("/api/chat", requireAppToken, async (req, res) => {
-  let msgs = (
-    Array.isArray(req.body.messages)
-      ? req.body.messages
-      : []
-  )
-    .slice(-24)
-    .filter(m =>
-      (m.role === "user" || m.role === "assistant") &&
-      typeof m.content === "string" &&
-      m.content.trim()
-    );
+  const msgs = normalizeMessages(req.body);
+
+  if (!msgs.length) {
+    console.warn("BRON AI: nieprawidłowe wiadomości", {
+      receivedKeys: Object.keys(req.body || {}),
+      messagesType: Array.isArray(req.body?.messages)
+        ? "array"
+        : typeof req.body?.messages,
+      messageType: Array.isArray(req.body?.message)
+        ? "array"
+        : typeof req.body?.message
+    });
+
+    return res.status(400).json({
+      error: "bad_request",
+      message: "Nie otrzymano prawidłowej wiadomości. Spróbuj ponownie."
+    });
+  }
 
   while (msgs.length && msgs[0].role !== "user") {
     msgs.shift();
@@ -278,12 +346,13 @@ app.post("/api/chat", requireAppToken, async (req, res) => {
 
   if (!msgs.length) {
     return res.status(400).json({
-      error: "bad_request"
+      error: "bad_request",
+      message: "Rozmowa musi zaczynać się od wiadomości użytkownika."
     });
   }
 
-  const useGemini = !!GEMINI_API_KEY;
-  const searchEnabled = Boolean(req.body.search);
+  const useGemini = Boolean(GEMINI_API_KEY);
+  const searchEnabled = Boolean(req.body?.search);
 
   try {
     let up;
@@ -343,12 +412,14 @@ app.post("/api/chat", requireAppToken, async (req, res) => {
       );
     }
 
-    if (!up.ok) {
-      const errText = await up.text();
+    if (!up || !up.ok) {
+      const errText = up
+        ? await up.text()
+        : "Brak odpowiedzi dostawcy AI";
 
       console.error(
         "Błąd dostawcy AI:",
-        up.status,
+        up?.status,
         "search:",
         searchEnabled,
         errText
@@ -361,7 +432,9 @@ app.post("/api/chat", requireAppToken, async (req, res) => {
 
     res.set({
       "content-type": "text/event-stream",
-      "cache-control": "no-cache"
+      "cache-control": "no-cache",
+      "connection": "keep-alive",
+      "x-accel-buffering": "no"
     });
 
     const dec = new TextDecoder();
@@ -412,7 +485,9 @@ app.post("/api/chat", requireAppToken, async (req, res) => {
             );
           }
 
-        } catch {}
+        } catch {
+          // Pomijamy niekompletne lub nieczytelne fragmenty SSE.
+        }
       }
     }
 
@@ -434,7 +509,6 @@ app.post("/api/chat", requireAppToken, async (req, res) => {
 
 // --------------------------------------------------
 // BRON AI – głos ElevenLabs
-// Wymaga APP_TOKEN, jeśli jest ustawiony.
 // --------------------------------------------------
 
 app.post("/api/tts", requireAppToken, async (req, res) => {
@@ -444,7 +518,7 @@ app.post("/api/tts", requireAppToken, async (req, res) => {
     });
   }
 
-  const text = String(req.body.text || "")
+  const text = String(req.body?.text || "")
     .trim()
     .slice(0, 1500);
 
@@ -517,7 +591,7 @@ app.get("/health", (req, res) => {
 });
 
 // --------------------------------------------------
-// Diagnostyka BRON AI – nadal chroniona APP_TOKEN
+// Diagnostyka BRON AI – chroniona APP_TOKEN
 // --------------------------------------------------
 
 app.get("/diag", async (req, res) => {
@@ -579,6 +653,10 @@ app.get("/diag", async (req, res) => {
 
   res.json(out);
 });
+
+// --------------------------------------------------
+// START SERWERA
+// --------------------------------------------------
 
 app.listen(PORT, () => {
   console.log(
