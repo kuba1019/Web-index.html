@@ -1,7 +1,4 @@
 
-// Serwer pośredniczący BRON AI i BRON PARTS FINDER.
-// Klucze API są przechowywane wyłącznie na serwerze.
-
 import express from "express";
 import path from "node:path";
 
@@ -28,6 +25,8 @@ const SYS = "Jesteś BRON AI – osobistym asystentem w języku polskim. Rozmawi
 
 const app = express();
 
+app.set("trust proxy", 1);
+
 app.use(express.json({ limit: "1mb" }));
 app.use(express.static("web"));
 
@@ -35,8 +34,10 @@ app.get("/", (req, res) => {
   res.sendFile(path.resolve("index.html"));
 });
 
-// Dostęp z aplikacji BRON PARTS FINDER na GitHub Pages.
-const allowedOrigins = (process.env.CORS_ORIGINS || "https://kuba1019.github.io")
+// CORS – dostęp z GitHub Pages
+const allowedOrigins = (
+  process.env.CORS_ORIGINS || "https://kuba1019.github.io"
+)
   .split(",")
   .map(x => x.trim())
   .filter(Boolean);
@@ -47,8 +48,14 @@ app.use((req, res, next) => {
   if (origin && allowedOrigins.includes(origin)) {
     res.setHeader("Access-Control-Allow-Origin", origin);
     res.setHeader("Vary", "Origin");
-    res.setHeader("Access-Control-Allow-Headers", "Content-Type, x-app-token");
-    res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+    res.setHeader(
+      "Access-Control-Allow-Headers",
+      "Content-Type, x-app-token"
+    );
+    res.setHeader(
+      "Access-Control-Allow-Methods",
+      "GET, POST, OPTIONS"
+    );
   }
 
   if (req.method === "OPTIONS") {
@@ -58,37 +65,53 @@ app.use((req, res, next) => {
   next();
 });
 
-// Ochrona API i limit zapytań.
+// Wspólny limit zapytań API
 const hits = new Map();
 
 app.use("/api", (req, res, next) => {
-  if (APP_TOKEN && req.get("x-app-token") !== APP_TOKEN) {
-    return res.status(401).json({ error: "unauthorized" });
-  }
-
-  const k = req.ip;
+  const key = req.ip;
   const now = Date.now();
-  const h = (hits.get(k) || []).filter(t => now - t < 60000);
 
-  if (h.length >= 20) {
-    return res.status(429).json({ error: "rate_limited" });
+  const requests = (hits.get(key) || [])
+    .filter(time => now - time < 60000);
+
+  if (requests.length >= 20) {
+    return res.status(429).json({
+      error: "rate_limited",
+      message: "Za dużo zapytań. Spróbuj ponownie za minutę."
+    });
   }
 
-  h.push(now);
-  hits.set(k, h);
+  requests.push(now);
+  hits.set(key, requests);
+
   next();
 });
 
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+// Autoryzacja tylko dla BRON AI i ElevenLabs
+function requireAppToken(req, res, next) {
+  if (APP_TOKEN && req.get("x-app-token") !== APP_TOKEN) {
+    return res.status(401).json({
+      error: "unauthorized"
+    });
+  }
+
+  next();
+}
+
+const sleep = ms =>
+  new Promise(resolve => setTimeout(resolve, ms));
 
 // --------------------------------------------------
 // BRON PARTS FINDER – wyszukiwanie numerów OEM
-// POST /api/parts/search
-// Body: { "query": "numer części" }
+// Ta trasa nie wymaga APP_TOKEN.
+// Klucz AutoPartsAPI pozostaje na serwerze.
 // --------------------------------------------------
 
 app.post("/api/parts/search", async (req, res) => {
-  const query = String(req.body?.query || req.body?.q || "").trim();
+  const query = String(
+    req.body?.query || req.body?.q || ""
+  ).trim();
 
   if (!query || query.length < 2 || query.length > 80) {
     return res.status(400).json({
@@ -117,7 +140,7 @@ app.post("/api/parts/search", async (req, res) => {
     const upstream = await fetch(url, {
       method: "GET",
       headers: {
-        "Accept": "application/json",
+        Accept: "application/json",
         "x-apiprofile-key": AUTOPARTS_API_KEY
       },
       signal: AbortSignal.timeout(15000)
@@ -126,14 +149,20 @@ app.post("/api/parts/search", async (req, res) => {
     const responseText = await upstream.text();
 
     let data;
+
     try {
       data = JSON.parse(responseText);
     } catch {
-      data = { raw: responseText.slice(0, 1000) };
+      data = {
+        raw: responseText.slice(0, 1000)
+      };
     }
 
     if (!upstream.ok) {
-      console.error("AutoPartsAPI error:", upstream.status);
+      console.error(
+        "AutoPartsAPI error:",
+        upstream.status
+      );
 
       return res.status(
         upstream.status === 429 ? 429 : 502
@@ -152,7 +181,10 @@ app.post("/api/parts/search", async (req, res) => {
     });
 
   } catch (error) {
-    console.error("AutoPartsAPI connection error:", error.message);
+    console.error(
+      "AutoPartsAPI connection error:",
+      error.message
+    );
 
     return res.status(502).json({
       error: "parts_connection_error",
@@ -167,7 +199,10 @@ app.post("/api/parts/search", async (req, res) => {
 
 async function fetchGeminiWithFallback(action, body) {
   const models = [
-    ...new Set([GEMINI_MODEL, GEMINI_FALLBACK_MODEL].filter(Boolean))
+    ...new Set([
+      GEMINI_MODEL,
+      GEMINI_FALLBACK_MODEL
+    ].filter(Boolean))
   ];
 
   const headers = {
@@ -178,7 +213,8 @@ async function fetchGeminiWithFallback(action, body) {
   let lastRes = null;
 
   for (const model of models) {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:${action}`;
+    const url =
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:${action}`;
 
     for (let attempt = 0; attempt < 2; attempt++) {
       const response = await fetch(url, {
@@ -188,16 +224,27 @@ async function fetchGeminiWithFallback(action, body) {
       });
 
       if (response.ok) {
-        return { res: response, model };
+        return {
+          res: response,
+          model
+        };
       }
 
       lastRes = response;
 
-      if (response.status !== 503 && response.status !== 429) {
-        return { res: response, model };
+      if (
+        response.status !== 503 &&
+        response.status !== 429
+      ) {
+        return {
+          res: response,
+          model
+        };
       }
 
-      if (attempt === 0) await sleep(1200);
+      if (attempt === 0) {
+        await sleep(1200);
+      }
     }
   }
 
@@ -209,9 +256,10 @@ async function fetchGeminiWithFallback(action, body) {
 
 // --------------------------------------------------
 // BRON AI – rozmowa
+// Wymaga APP_TOKEN, jeśli jest ustawiony.
 // --------------------------------------------------
 
-app.post("/api/chat", async (req, res) => {
+app.post("/api/chat", requireAppToken, async (req, res) => {
   let msgs = (
     Array.isArray(req.body.messages)
       ? req.body.messages
@@ -229,7 +277,9 @@ app.post("/api/chat", async (req, res) => {
   }
 
   if (!msgs.length) {
-    return res.status(400).json({ error: "bad_request" });
+    return res.status(400).json({
+      error: "bad_request"
+    });
   }
 
   const useGemini = !!GEMINI_API_KEY;
@@ -250,7 +300,9 @@ app.post("/api/chat", async (req, res) => {
       };
 
       if (searchEnabled) {
-        body.tools = [{ google_search: {} }];
+        body.tools = [{
+          google_search: {}
+        }];
       }
 
       ({ res: up } = await fetchGeminiWithFallback(
@@ -259,8 +311,6 @@ app.post("/api/chat", async (req, res) => {
       ));
 
     } else {
-      const url = "https://api.anthropic.com/v1/messages";
-
       const headers = {
         "x-api-key": ANTHROPIC_API_KEY,
         "anthropic-version": "2023-06-01",
@@ -283,11 +333,14 @@ app.post("/api/chat", async (req, res) => {
         }];
       }
 
-      up = await fetch(url, {
-        method: "POST",
-        headers,
-        body: JSON.stringify(body)
-      });
+      up = await fetch(
+        "https://api.anthropic.com/v1/messages",
+        {
+          method: "POST",
+          headers,
+          body: JSON.stringify(body)
+        }
+      );
     }
 
     if (!up.ok) {
@@ -301,7 +354,9 @@ app.post("/api/chat", async (req, res) => {
         errText
       );
 
-      return res.status(502).json({ error: "upstream" });
+      return res.status(502).json({
+        error: "upstream"
+      });
     }
 
     res.set({
@@ -313,7 +368,9 @@ app.post("/api/chat", async (req, res) => {
     let buf = "";
 
     for await (const chunk of up.body) {
-      buf += dec.decode(chunk, { stream: true }).replace(/\r\n/g, "\n");
+      buf += dec
+        .decode(chunk, { stream: true })
+        .replace(/\r\n/g, "\n");
 
       const parts = buf.split("\n\n");
       buf = parts.pop() || "";
@@ -350,7 +407,9 @@ app.post("/api/chat", async (req, res) => {
           }
 
           if (t) {
-            res.write(`data: ${JSON.stringify({ t })}\n\n`);
+            res.write(
+              `data: ${JSON.stringify({ t })}\n\n`
+            );
           }
 
         } catch {}
@@ -364,7 +423,9 @@ app.post("/api/chat", async (req, res) => {
     console.error("Błąd w /api/chat:", error);
 
     if (!res.headersSent) {
-      res.status(500).json({ error: "server" });
+      res.status(500).json({
+        error: "server"
+      });
     } else {
       res.end();
     }
@@ -373,17 +434,24 @@ app.post("/api/chat", async (req, res) => {
 
 // --------------------------------------------------
 // BRON AI – głos ElevenLabs
+// Wymaga APP_TOKEN, jeśli jest ustawiony.
 // --------------------------------------------------
 
-app.post("/api/tts", async (req, res) => {
+app.post("/api/tts", requireAppToken, async (req, res) => {
   if (!ELEVENLABS_API_KEY || !ELEVENLABS_VOICE_ID) {
-    return res.status(501).json({ error: "tts_off" });
+    return res.status(501).json({
+      error: "tts_off"
+    });
   }
 
-  const text = String(req.body.text || "").trim().slice(0, 1500);
+  const text = String(req.body.text || "")
+    .trim()
+    .slice(0, 1500);
 
   if (!text) {
-    return res.status(400).json({ error: "empty_text" });
+    return res.status(400).json({
+      error: "empty_text"
+    });
   }
 
   try {
@@ -405,23 +473,51 @@ app.post("/api/tts", async (req, res) => {
     if (!r.ok) {
       const errBody = await r.text();
 
-      console.error("Błąd TTS ElevenLabs:", r.status, errBody);
+      console.error(
+        "Błąd TTS ElevenLabs:",
+        r.status,
+        errBody
+      );
 
-      return res.status(502).json({ error: "tts_upstream" });
+      return res.status(502).json({
+        error: "tts_upstream"
+      });
     }
 
     res.set("content-type", "audio/mpeg");
     res.send(Buffer.from(await r.arrayBuffer()));
 
   } catch (error) {
-    console.error("Wyjątek połączenia TTS ElevenLabs:", error);
+    console.error(
+      "Wyjątek połączenia TTS ElevenLabs:",
+      error
+    );
 
-    return res.status(502).json({ error: "tts_upstream" });
+    return res.status(502).json({
+      error: "tts_upstream"
+    });
   }
 });
 
 // --------------------------------------------------
-// Diagnostyka BRON AI
+// Publiczna diagnostyka bez ujawniania kluczy
+// --------------------------------------------------
+
+app.get("/health", (req, res) => {
+  res.json({
+    status: "online",
+    partsApiConfigured: Boolean(AUTOPARTS_API_KEY),
+    aiConfigured: Boolean(
+      GEMINI_API_KEY || ANTHROPIC_API_KEY
+    ),
+    ttsConfigured: Boolean(
+      ELEVENLABS_API_KEY && ELEVENLABS_VOICE_ID
+    )
+  });
+});
+
+// --------------------------------------------------
+// Diagnostyka BRON AI – nadal chroniona APP_TOKEN
 // --------------------------------------------------
 
 app.get("/diag", async (req, res) => {
@@ -437,15 +533,16 @@ app.get("/diag", async (req, res) => {
 
   try {
     if (GEMINI_API_KEY) {
-      const { res: r, model } = await fetchGeminiWithFallback(
-        "generateContent",
-        {
-          contents: [{
-            role: "user",
-            parts: [{ text: "Cześć" }]
-          }]
-        }
-      );
+      const { res: r, model } =
+        await fetchGeminiWithFallback(
+          "generateContent",
+          {
+            contents: [{
+              role: "user",
+              parts: [{ text: "Cześć" }]
+            }]
+          }
+        );
 
       out.usedModel = model;
       out.status = r.status;
@@ -484,5 +581,7 @@ app.get("/diag", async (req, res) => {
 });
 
 app.listen(PORT, () => {
-  console.log("BRON AI i BRON PARTS FINDER działają na porcie " + PORT);
+  console.log(
+    "BRON AI i BRON PARTS FINDER działają na porcie " + PORT
+  );
 });
