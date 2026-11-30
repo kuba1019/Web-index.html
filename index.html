@@ -48,4 +48,394 @@
       letter-spacing: 0.4px;
     }
     .top-actions {
-      display:
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+    button, input {
+      font: inherit;
+      color: inherit;
+    }
+    .btn {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 7px 11px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .btn.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: #cfe0ff;
+    }
+    .btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+    .auth-bar {
+      display: none;
+      gap: 8px;
+      padding: 10px 14px;
+      background: var(--panel-2);
+      border-bottom: 1px solid var(--border);
+    }
+    .auth-bar.show { display: flex; }
+    .auth-bar input {
+      flex: 1;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 10px;
+      font-size: 14px;
+    }
+    #msgs {
+      flex: 1;
+      overflow-y: auto;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .msg {
+      max-width: 88%;
+      padding: 11px 13px;
+      border-radius: 14px;
+      line-height: 1.45;
+      font-size: 15px;
+      word-wrap: break-word;
+    }
+    .msg.user {
+      align-self: flex-end;
+      background: var(--accent);
+      color: #fff;
+      white-space: pre-wrap;
+    }
+    .msg.assistant {
+      align-self: flex-start;
+      background: var(--panel);
+      border: 1px solid var(--border);
+    }
+    .msg.assistant p { margin: 0 0 8px; }
+    .msg.assistant p:last-child { margin-bottom: 0; }
+    .tts-row {
+      margin-top: 8px;
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+    .tts-btn {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 4px 9px;
+      font-size: 12px;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .tts-btn.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: #cfe0ff;
+    }
+    .status {
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .status.err { color: var(--err); }
+    .composer {
+      display: flex;
+      gap: 8px;
+      padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
+      background: var(--panel);
+      border-top: 1px solid var(--border);
+    }
+    #inp {
+      flex: 1;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 12px;
+      font-size: 15px;
+    }
+    #send {
+      background: var(--accent);
+      border: none;
+      border-radius: 12px;
+      padding: 0 16px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div class="brand">BRON AI</div>
+      <div class="top-actions">
+        <button id="searchToggle" class="btn" type="button">Szukaj: OFF</button>
+        <button id="clearBtn" class="btn" type="button">Wyczyść</button>
+        <button id="tokenBtn" class="btn" type="button">Klucz</button>
+      </div>
+    </header>
+
+    <div id="authBar" class="auth-bar">
+      <input id="tokenInp" type="password" placeholder="Wpisz APP_TOKEN..." autocomplete="off" />
+      <button id="saveToken" class="btn active" type="button">Zapisz</button>
+    </div>
+
+    <main id="msgs"></main>
+
+    <form id="form" class="composer">
+      <input id="inp" type="text" placeholder="Napisz wiadomość..." autocomplete="off" />
+      <button id="send" type="submit">Wyślij</button>
+    </form>
+  </div>
+
+  <script>
+    const $ = (s) => document.querySelector(s);
+    const STORAGE_TOKEN = "bron_app_token";
+    let token = localStorage.getItem(STORAGE_TOKEN) || "";
+    let searchOn = false;
+    let history = [];
+    let busy = false;
+    let activeSpeechBtn = null;
+    let activeSpeechStatus = null;
+
+    const hasSpeech = typeof window !== "undefined" && "speechSynthesis" in window && "SpeechSynthesisUtterance" in window;
+    if (hasSpeech) {
+      window.speechSynthesis.getVoices();
+      if ("onvoiceschanged" in window.speechSynthesis) {
+        window.speechSynthesis.onvoiceschanged = () => window.speechSynthesis.getVoices();
+      }
+    }
+
+    function esc(s) {
+      return String(s).replace(/[&<>"']/g, (c) => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[c]));
+    }
+
+    function formatMsg(text) {
+      const clean = String(text || "").trim();
+      if (!clean) return "";
+      return clean
+        .split(/\n{2,}/)
+        .map((block) => "<p>" + esc(block).replace(/\n/g, "<br>") + "</p>")
+        .join("");
+    }
+
+    function headersJson() {
+      const h = { "content-type": "application/json" };
+      if (token) h["x-app-token"] = token;
+      return h;
+    }
+
+    function toggleAuthBar(force) {
+      const bar = $("#authBar");
+      const show = typeof force === "boolean" ? force : !bar.classList.contains("show");
+      bar.classList.toggle("show", show);
+      if (show) {
+        $("#tokenInp").value = token;
+        $("#tokenInp").focus();
+      }
+    }
+
+    function resetSpeechUI() {
+      if (activeSpeechBtn) {
+        activeSpeechBtn.textContent = "Głos";
+        activeSpeechBtn.classList.remove("active");
+      }
+      if (activeSpeechStatus && activeSpeechStatus.textContent === "Czytam...") {
+        activeSpeechStatus.textContent = "";
+      }
+      activeSpeechBtn = null;
+      activeSpeechStatus = null;
+    }
+
+    function stopSpeech() {
+      if (hasSpeech) {
+        window.speechSynthesis.cancel();
+      }
+      resetSpeechUI();
+    }
+
+    $("#tokenBtn").addEventListener("click", () => toggleAuthBar());
+    $("#saveToken").addEventListener("click", () => {
+      token = $("#tokenInp").value.trim();
+      localStorage.setItem(STORAGE_TOKEN, token);
+      toggleAuthBar(false);
+    });
+
+    $("#searchToggle").addEventListener("click", () => {
+      searchOn = !searchOn;
+      const btn = $("#searchToggle");
+      btn.textContent = searchOn ? "Szukaj: ON" : "Szukaj: OFF";
+      btn.classList.toggle("active", searchOn);
+    });
+
+    $("#clearBtn").addEventListener("click", () => {
+      stopSpeech();
+      history = [];
+      $("#msgs").innerHTML = "";
+    });
+
+    function speakText(text, btn, statusEl) {
+      const clean = String(text || "").trim();
+      if (!clean) return;
+
+      if (!hasSpeech) {
+        statusEl.className = "status err";
+        statusEl.textContent = "Przeglądarka nie obsługuje głosu";
+        return;
+      }
+
+      const wasSameButton = activeSpeechBtn === btn && window.speechSynthesis.speaking;
+      stopSpeech();
+      if (wasSameButton) return;
+
+      const utter = new SpeechSynthesisUtterance(clean);
+      utter.lang = "pl-PL";
+      utter.rate = 1.0;
+      utter.pitch = 1.0;
+
+      const voices = window.speechSynthesis.getVoices();
+      const plVoice = voices.find((v) => v.lang && v.lang.toLowerCase().startsWith("pl"));
+      if (plVoice) utter.voice = plVoice;
+
+      activeSpeechBtn = btn;
+      activeSpeechStatus = statusEl;
+      btn.textContent = "Stop";
+      btn.classList.add("active");
+      statusEl.className = "status";
+      statusEl.textContent = "Czytam...";
+
+      utter.onend = () => resetSpeechUI();
+      utter.onerror = (ev) => {
+        resetSpeechUI();
+        if (ev && ev.error && ev.error !== "interrupted" && ev.error !== "canceled") {
+          statusEl.className = "status err";
+          statusEl.textContent = "Błąd czytania głosem";
+        }
+      };
+
+      window.speechSynthesis.speak(utter);
+    }
+
+    function addUserBubble(text) {
+      const el = document.createElement("div");
+      el.className = "msg user";
+      el.textContent = text;
+      $("#msgs").appendChild(el);
+      $("#msgs").scrollTop = $("#msgs").scrollHeight;
+    }
+
+    function createAssistantBubble() {
+      const wrap = document.createElement("div");
+      wrap.className = "msg assistant";
+      const body = document.createElement("div");
+      const ttsRow = document.createElement("div");
+      ttsRow.className = "tts-row";
+      const ttsBtn = document.createElement("button");
+      ttsBtn.type = "button";
+      ttsBtn.className = "tts-btn";
+      ttsBtn.textContent = "Głos";
+      const status = document.createElement("span");
+      status.className = "status";
+      ttsRow.appendChild(ttsBtn);
+      ttsRow.appendChild(status);
+      wrap.appendChild(body);
+      wrap.appendChild(ttsRow);
+      $("#msgs").appendChild(wrap);
+      $("#msgs").scrollTop = $("#msgs").scrollHeight;
+      return { body, ttsBtn, status };
+    }
+
+    async function send(text) {
+      if (busy || !text.trim()) return;
+      busy = true;
+      $("#send").disabled = true;
+
+      addUserBubble(text);
+      history.push({ role: "user", content: text });
+
+      const { body, ttsBtn, status } = createAssistantBubble();
+      status.textContent = searchOn ? "Szukam i piszę..." : "Piszę...";
+      let ans = "";
+
+      ttsBtn.addEventListener("click", () => speakText(ans, ttsBtn, status));
+
+      try {
+        const res = await fetch("/api/chat", {
+          method: "POST",
+          headers: headersJson(),
+          body: JSON.stringify({
+            messages: history.slice(-24),
+            search: searchOn
+          })
+        });
+
+        if (res.status === 401) {
+          toggleAuthBar(true);
+          throw new Error("Wymagany poprawny APP_TOKEN.");
+        }
+        if (!res.ok || !res.body) {
+          throw new Error("Błąd serwera (" + res.status + ").");
+        }
+
+        const reader = res.body.getReader();
+        const dec = new TextDecoder();
+        let buf = "";
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buf += dec.decode(value, { stream: true }).replace(/\r\n/g, "\n");
+          const parts = buf.split("\n\n");
+          buf = parts.pop() || "";
+
+          for (const p of parts) {
+            const lines = p.split("\n");
+            for (const line of lines) {
+              const tr = line.trim();
+              if (!tr.startsWith("data:")) continue;
+              const d = tr.slice(5).trim();
+              if (!d || d === "[DONE]") continue;
+              try {
+                const j = JSON.parse(d);
+                const chunk = j.t ?? j.text ?? j.delta?.text ?? j.delta ?? j.content ?? j.reply ?? j.message ?? "";
+                if (chunk) {
+                  ans += chunk;
+                  body.innerHTML = formatMsg(ans);
+                  $("#msgs").scrollTop = $("#msgs").scrollHeight;
+                }
+              } catch {}
+            }
+          }
+        }
+
+        if (!ans.trim()) {
+          body.innerHTML = "<p>Pusta odpowiedź.</p>";
+        } else {
+          history.push({ role: "assistant", content: ans.trim() });
+        }
+        status.textContent = "";
+      } catch (e) {
+        status.className = "status err";
+        status.textContent = String(e.message || e);
+      } finally {
+        busy = false;
+        $("#send").disabled = false;
+        $("#inp").focus();
+      }
+    }
+
+    $("#form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const val = $("#inp").value;
+      $("#inp").value = "";
+      send(val);
+    });
+  </script>
+</body>
+</html>
